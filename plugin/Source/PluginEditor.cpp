@@ -1,6 +1,7 @@
 #include "PluginEditor.h"
 #include "TagEditor.h"
 #include "Prefs.h"
+#include "XdndSource.h"
 
 namespace
 {
@@ -94,6 +95,24 @@ void SeekBar::mouseDrag (const juce::MouseEvent& e)
     if (onSeek)
         onSeek (value);
 }
+
+// Linux: drags out of the window run as our own XDND drag (XdndSource.h); JUCE's doesn't work in Live
+struct ExternalDragStarter : juce::MouseListener
+{
+    explicit ExternalDragStarter (FetchEditor& e) : ed (e) {}
+    FetchEditor& ed;
+    bool started = false;
+    void mouseDown (const juce::MouseEvent&) override { started = false; }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (started || ! e.mods.isLeftButtonDown() || ! e.mouseWasDraggedSinceMouseDown())
+            return;
+        if (ed.getLocalBounds().contains (e.getEventRelativeTo (&ed).getPosition()))
+            return;
+        started = true;
+        ed.startExternalFileDrag();
+    }
+};
 
 // ---------------------------------------------------------------- editor
 
@@ -224,6 +243,10 @@ FetchEditor::FetchEditor (FetchProcessor& p)
     table.setHeaderHeight (30);
     table.setRowHeight (40);
     table.setMultipleSelectionEnabled (true);
+   #if JUCE_LINUX
+    dragStarter = std::make_unique<ExternalDragStarter> (*this);
+    table.addMouseListener (dragStarter.get(), true);
+   #endif
     table.setOutlineThickness (0);
     addAndMakeVisible (table);
 
@@ -276,6 +299,8 @@ FetchEditor::~FetchEditor()
     tagEditor.reset();
     saveSettings();
     pool->removeAllJobs (true, 10000);
+    if (dragStarter != nullptr)
+        table.removeMouseListener (dragStarter.get());
     table.setModel (nullptr);
     juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
     setLookAndFeel (nullptr);
@@ -1296,10 +1321,9 @@ juce::var FetchEditor::getDragSourceDescription (const juce::SparseSet<int>& row
     return rows.isEmpty() ? juce::var() : juce::var ("fetch-samples");
 }
 
-bool FetchEditor::shouldDropFilesWhenDraggedExternally (const juce::DragAndDropTarget::SourceDetails&,
-                                                        juce::StringArray& files, bool& canMoveFiles)
+juce::StringArray FetchEditor::filesForDrag()
 {
-    canMoveFiles = false;
+    juce::StringArray files;
     const auto sel = table.getSelectedRows();
     juce::String lastError;
     for (int i = 0; i < sel.size() && i < 32; ++i)
@@ -1310,13 +1334,35 @@ bool FetchEditor::shouldDropFilesWhenDraggedExternally (const juce::DragAndDropT
         juce::String err;
         auto f = proc.fileForDrag (results[row], err);
         if (f.existsAsFile())
-            files.add (dragItem (f));
+            files.add (f.getFullPathName());
         else if (err.isNotEmpty())
             lastError = err;
     }
     if (lastError.isNotEmpty())
         setTitle (title.getText(), lastError);
+    return files;
+}
+
+bool FetchEditor::shouldDropFilesWhenDraggedExternally (const juce::DragAndDropTarget::SourceDetails&,
+                                                        juce::StringArray& files, bool& canMoveFiles)
+{
+   #if JUCE_LINUX
+    // ExternalDragStarter does it (JUCE misplaces an embedded editor and calls this too early)
+    juce::ignoreUnused (files, canMoveFiles);
+    return false;
+   #else
+    canMoveFiles = false;
+    for (auto& f : filesForDrag())
+        files.add (dragItem (juce::File (f)));
     return ! files.isEmpty();
+   #endif
+}
+
+void FetchEditor::startExternalFileDrag()
+{
+    if (xdnd::isDragging())
+        return;
+    xdnd::startFileDrag (filesForDrag());
 }
 
 bool FetchEditor::keyPressed (const juce::KeyPress& k)

@@ -55,7 +55,8 @@ target_sources(Fetch PRIVATE
     Source/PluginEditor.cpp
     Source/Theme.cpp
     Source/Sidebar.cpp
-    Source/TagEditor.cpp)
+    Source/TagEditor.cpp
+    Source/XdndSource.cpp)
 
 target_compile_definitions(Fetch PUBLIC
     JUCE_WEB_BROWSER=0
@@ -64,6 +65,11 @@ target_compile_definitions(Fetch PUBLIC
     JUCE_USE_MP3AUDIOFORMAT=1
     JUCE_DISPLAY_SPLASH_SCREEN=0
     FETCH_VERSION_STRING="${FETCH_VERSION}")
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(X11 REQUIRED)
+    target_link_libraries(Fetch PRIVATE X11::X11)   # XdndSource.cpp
+endif()
 
 target_link_libraries(Fetch
     PRIVATE
@@ -88,11 +94,15 @@ if(FETCH_BUILD_TESTS)
         Source/PluginEditor.cpp
         Source/Theme.cpp
         Source/Sidebar.cpp
-    Source/TagEditor.cpp)
+    Source/TagEditor.cpp
+    Source/XdndSource.cpp)
     target_compile_definitions(FetchTests PRIVATE
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_PLUGINHOST_VST3=1
         FETCH_VERSION_STRING="${FETCH_VERSION}")
     target_link_libraries(FetchTests PRIVATE
         juce::juce_audio_utils juce::juce_audio_formats signalsmith-stretch FetchAssets
         juce::juce_recommended_config_flags)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_link_libraries(FetchTests PRIVATE X11::X11)
+    endif()
 endif()

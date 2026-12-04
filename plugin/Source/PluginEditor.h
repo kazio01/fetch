@@ -34,6 +34,7 @@ public:
 
 class TagEditor;
 
+struct ExternalDragStarter;
 class FetchEditor : public juce::AudioProcessorEditor,
                     public juce::DragAndDropContainer,
                     private juce::TableListBoxModel,
@@ -51,6 +52,7 @@ public:
 
     bool shouldDropFilesWhenDraggedExternally (const juce::DragAndDropTarget::SourceDetails&,
                                                juce::StringArray& files, bool& canMoveFiles) override;
+    void startExternalFileDrag();
 
 private:
     // TableListBoxModel
@@ -65,6 +67,7 @@ private:
     juce::var getDragSourceDescription (const juce::SparseSet<int>& rows) override;
     juce::String getCellTooltip (int row, int col) override;
 
+    juce::StringArray filesForDrag();   // the selected rows as files (rendered when "Drag matched audio" is on)
     void timerCallback() override;
     void globalFocusChanged (juce::Component* focused) override;
     void applyTheme();
@@ -122,7 +125,19 @@ private:
     juce::Label title, subtitle;
     IconButton shuffleButton { theme::shuffle(), "Shuffle - every click gives a new random order", true },
                unshuffleButton { theme::sortAscending(), "Back to folder order", true };
-    juce::TableListBox table { "results", this };
+    // Linux: no drag image (JUCE places it wrongly in an embedded editor; XdndSource drags out of the window)
+    struct ResultsTable : juce::TableListBox
+    {
+        using juce::TableListBox::TableListBox;
+       #if JUCE_LINUX
+        juce::ScaledImage createSnapshotOfRows (const juce::SparseSet<int>&, int& x, int& y) override
+        {
+            x = y = 0;
+            return juce::ScaledImage (juce::Image (juce::Image::ARGB, 1, 1, true));
+        }
+       #endif
+    };
+    ResultsTable table { "results", this };
     juce::TooltipWindow tooltips { this, 600 };
 
     // player bar
@@ -153,6 +168,7 @@ private:
     std::unique_ptr<TagEditor> tagEditor;
     float spin = 0.0f;
     int repaintTick = 0;
+    std::unique_ptr<ExternalDragStarter> dragStarter;   // Linux: drags out of the window
     std::unique_ptr<juce::ThreadPool> pool = std::make_unique<juce::ThreadPool> (2);
     std::shared_ptr<bool> alive = std::make_shared<bool> (true);
 
