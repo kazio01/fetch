@@ -87,17 +87,33 @@ void detectScheme (bool& isDark, juce::Colour& acc, bool quick, const juce::var&
     juce::String scheme, accent;
     bool fromDesktop = false;
    #if JUCE_LINUX
-    juce::ignoreUnused (quick, desktop);
-    auto get = [] (const char* key) -> juce::String {
-        juce::ChildProcess p;
-        if (! p.start (juce::StringArray { "gsettings", "get", "org.gnome.desktop.interface", key }))
-            return {};
-        auto out = p.readAllProcessOutput().trim().unquoted();
-        p.waitForProcessToFinish (2000);
-        return out;
-    };
-    scheme = get ("color-scheme");
-    accent = get ("accent-color");
+    // GNOME's setting as the search service reads it (FetchClient::desktopScheme). Starting gsettings from
+    // inside the host forks the whole DAW process and caused crackles every 2 s while the window was open,
+    // so it runs here only once per process (the first editor, before the service answers).
+    static juce::String lastScheme, lastAccent;
+    static bool detected = false;
+    if (desktop.isObject() && desktop["scheme"].toString().isNotEmpty())
+    {
+        lastScheme = desktop["scheme"].toString();
+        lastAccent = desktop["accent"].toString();
+        detected = true;
+    }
+    else if (quick && ! detected)
+    {
+        auto get = [] (const char* key) -> juce::String {
+            juce::ChildProcess p;
+            if (! p.start (juce::StringArray { "gsettings", "get", "org.gnome.desktop.interface", key }))
+                return {};
+            auto out = p.readAllProcessOutput().trim().unquoted();
+            p.waitForProcessToFinish (2000);
+            return out;
+        };
+        lastScheme = get ("color-scheme");
+        lastAccent = get ("accent-color");
+        detected = true;
+    }
+    scheme = lastScheme;
+    accent = lastAccent;
     fromDesktop = true;
    #else
     juce::ignoreUnused (quick);

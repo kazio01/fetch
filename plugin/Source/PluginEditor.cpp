@@ -1495,7 +1495,7 @@ void FetchEditor::checkTheme()
     pool->addJob ([this, flag = alive] {
         bool dark = false;
         juce::Colour accent;
-        const auto desk = FetchClient::underWine() ? proc.client.desktopScheme() : juce::var();
+        const auto desk = proc.client.desktopScheme();   // never a program started from the host (crackles)
         theme::detectScheme (dark, accent, false, desk);
         juce::MessageManager::callAsync ([this, dark, accent, flag] {
             if (! *flag)
